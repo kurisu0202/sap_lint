@@ -43,6 +43,8 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 .bar .s { background: var(--stop); } .bar .n { background: var(--note); } .bar .x { background: var(--skip); }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--sub); margin-top: 6px; }
 .counts b { color: var(--ink); font-weight: 600; }
+.gh-stat { display: block; margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; color: var(--sub); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.gh-stat.ok { color: var(--ok); text-decoration: none; } .gh-stat.err { color: var(--stop); } .gh-stat.saving { text-decoration: none; }
 .filters { display: flex; gap: 8px; overflow-x: auto; padding: 10px 14px 2px; margin: 0 -14px; scrollbar-width: none; }
 .filters::-webkit-scrollbar { display: none; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 18px; height: 36px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
@@ -103,6 +105,8 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 .sheet p { font-size: 13px; color: var(--sub); margin: 4px 0 10px; }
 .sheet .item { display: block; width: 100%; text-align: left; height: 50px; padding: 0 14px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .sheet .item.danger { color: var(--stop); }
+.sheet .item.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; text-align: center; }
+.sheet p.warn { color: var(--stop); font-weight: 600; }
 .sheet label { display: block; font-size: 13px; color: var(--sub); margin-top: 8px; }
 .sheet input[type=text], .sheet input[type=password] { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 0 12px; font-size: 16px; }
 .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 84px); transform: translateX(-50%); z-index: 30; background: var(--ink); color: var(--bg); border-radius: 10px; padding: 10px 16px; font-size: 14px; max-width: 86vw; text-align: center; }
@@ -127,6 +131,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   <div class="progress">
     <div class="bar" id="bar"></div>
     <div class="counts" id="counts"></div>
+    <button class="gh-stat off" id="ghStat" type="button"></button>
   </div>
   <div class="filters" id="filters"></div>
   <div class="search-row">
@@ -179,17 +184,19 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   ITEMS.forEach(function (it) {            // Excel の J 列に記入済みの決定を初期値にする
     if (it.pre && !store[it.id]) store[it.id] = { d: it.pre, m: it.preMemo || '' };
   });
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('この端末に保存できませんでした'); } }
+  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('この端末に保存できませんでした'); } }
+  function save() { saveLocal(); scheduleSync(); }
   function decisionOf(id) { return (store[id] && store[id].d) || ''; }
   function memoOf(id) { return (store[id] && store[id].m) || ''; }
   function setDecision(id, d) {
     var cur = store[id] || {};
-    if (!d && !cur.m) delete store[id]; else store[id] = { d: d, m: cur.m || '', t: new Date().toISOString() };
+    store[id] = { d: d, m: cur.m || '', t: new Date().toISOString() };
     save();
   }
   function setMemo(id, m) {
     var cur = store[id] || {};
-    if (!m && !cur.d) delete store[id]; else store[id] = { d: cur.d || '', m: m, t: new Date().toISOString() };
+    if ((cur.m || '') === m) return;
+    store[id] = { d: cur.d || '', m: m, t: new Date().toISOString() };
     save();
   }
 
@@ -335,16 +342,20 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 
   // ---------- 書き出し・読み込み ----------
   function exportData() {
-    return {
-      version: 1, exported_at: new Date().toISOString(), total: ITEMS.length,
-      decided: ITEMS.filter(function (it) { return decisionOf(it.id); }).length,
-      decisions: ITEMS.map(function (it) {
-        var d = decisionOf(it.id);
-        return { id: it.id, name: it.name, ai: LABEL[it.ai], decision: d ? LABEL[d] : '', memo: memoOf(it.id) };
-      })
-    };
+    var rows = [];
+    ITEMS.forEach(function (it) {
+      var s = store[it.id]; if (!s) return;
+      rows.push({ id: it.id, decision: s.d ? LABEL[s.d] : '', memo: s.m || '', at: s.t || '' });
+    });
+    return { version: 2, updated_at: new Date().toISOString(), total: ITEMS.length,
+             decided: rows.filter(function (r) { return r.decision; }).length, decisions: rows };
   }
-  function exportText() { return JSON.stringify(exportData(), null, 1); }
+  function rowsText(rows) { return rows.map(function (r) { return '  ' + JSON.stringify(r); }).join(',\n'); }
+  function exportText() {   // 1 行 = 1 件（差分が読みやすい）
+    var d = exportData();
+    return '{\n "version": 2,\n "updated_at": ' + JSON.stringify(d.updated_at) + ',\n "total": ' + d.total +
+      ',\n "decided": ' + d.decided + ',\n "decisions": [\n' + rowsText(d.decisions) + '\n ]\n}\n';
+  }
   function shareFile() {
     var text = exportText(), name = 'decisions.json';
     var file; try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -364,14 +375,21 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     } else { toast('この端末ではコピーできません。ファイルで書き出してください'); }
   }
   var CODE = { '止める': 'S', '知らせる': 'N', 'lint にしない': 'X' };
-  function importData(obj) {
-    var n = 0;
-    (obj.decisions || []).forEach(function (r) {
-      if (!byId[r.id]) return;
-      var d = CODE[r.decision] || '';
-      if (!d && !r.memo) return;
-      store[r.id] = { d: d, m: r.memo || '', t: new Date().toISOString() }; n++;
+  // 取り込み: 同じ指摘は、時刻の新しいほうを残す。戻り値は取り込んだ件数
+  function merge(rows) {
+    var n = 0, now = new Date().toISOString();
+    (rows || []).forEach(function (r) {
+      if (!r || !byId[r.id]) return;
+      var d = CODE[r.decision] || '', loc = store[r.id];
+      var rt = typeof r.at === 'string' ? r.at : now;   // 古い形式のファイルには時刻が無い
+      if (r.at === undefined && !d && !r.memo) return;
+      if (loc && (loc.t || '') >= rt) return;
+      store[r.id] = { d: d, m: String(r.memo || ''), t: rt }; n++;
     });
+    return n;
+  }
+  function importData(obj) {
+    var n = merge(obj.decisions);
     save(); renderList();
     toast(n + ' 件を読み込みました');
   }
@@ -382,9 +400,12 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     rd.readAsText(file); this.value = '';
   });
 
-  // ---------- GitHub に保存（任意） ----------
+  // ---------- GitHub への自動保存 ----------
+  // 決めるたびに、リポジトリの decisions ブランチの decisions.json に書き込む。
   // トークンは端末に残さない（このページを開いている間だけ覚える）。残すのはリポジトリ名だけ
-  var ghToken = '';
+  var BRANCH = 'decisions', FILE = 'decisions.json', API = 'https://api.github.com/repos/';
+  var ghToken = '', ghSha = null, ghRemoteRows = '', branchReady = false;
+  var syncTimer = null, syncing = false, dirty = false, ghState = { kind: 'off', msg: '' };
   function ghConf() { try { return JSON.parse(localStorage.getItem(GH_KEY) || '{}') || {}; } catch (e) { return {}; } }
   (function () {   // 以前の版が残したトークンがあれば消す
     var c = ghConf();
@@ -394,27 +415,134 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     var m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
     return m && seg ? m[1] + '/' + seg : '';
   }
+  function ghRepo() { return ghConf().repo || guessRepo(); }
   function b64(text) {
     var bytes = new TextEncoder().encode(text), bin = '';
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
     return btoa(bin);
   }
-  function ghSave(repo, token) {
-    var url = 'https://api.github.com/repos/' + repo + '/contents/decisions.json';
-    var head = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' };
-    toast('GitHub に保存しています…');
-    return fetch(url, { headers: head, cache: 'no-store' }).then(function (r) {
-      if (r.status === 200) return r.json().then(function (j) { return j.sha; });
-      if (r.status === 404) return null;
-      throw new Error('読み取りに失敗（' + r.status + '）');
-    }).then(function (sha) {
-      var body = { message: '振り分け結果を更新（決定 ' + exportData().decided + ' / ' + ITEMS.length + '）', content: b64(exportText()) };
-      if (sha) body.sha = sha;
-      return fetch(url, { method: 'PUT', headers: head, body: JSON.stringify(body) });
-    }).then(function (r) {
-      if (!r.ok) throw new Error('書き込みに失敗（' + r.status + '）');
-      toast('GitHub に保存しました（decisions.json）');
-    }).catch(function (e) { toast(e.message || 'GitHub に保存できませんでした'); });
+  function unb64(s) {
+    var bin = atob(String(s).replace(/\s/g, '')), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function gh(path, opt) {
+    opt = opt || {};
+    var head = { 'Accept': 'application/vnd.github+json' };
+    if (ghToken) head.Authorization = 'Bearer ' + ghToken;
+    return fetch(API + ghRepo() + path, { method: opt.method || 'GET', headers: head, cache: 'no-store',
+      body: opt.body ? JSON.stringify(opt.body) : undefined, keepalive: !!opt.keepalive });
+  }
+  function ghError(status) {
+    if (status === 401) return 'トークンが正しくないか、期限が切れています';
+    if (status === 403 || status === 404) return '書き込めません。トークンの対象リポジトリと、Contents の書き込み権限を確かめてください';
+    return 'GitHub でエラーが出ました（' + status + '）';
+  }
+  function setGhState(kind, msg) {
+    ghState = { kind: kind, msg: msg || '' };
+    var el = $('ghStat'); if (!el) return;
+    el.className = 'gh-stat ' + kind;
+    el.textContent = kind === 'off' ? 'GitHub への自動保存: オフ（押して設定）'
+      : kind === 'saving' ? 'GitHub に保存中…'
+      : kind === 'ok' ? 'GitHub に保存済み ' + msg
+      : 'GitHub に保存できていません（押して確認）';
+  }
+  function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+  // GitHub にある分を読んで、手元に取り込む（公開リポジトリならトークンなしで読める）
+  async function ghPull() {
+    var r = await gh('/contents/' + FILE + '?ref=' + BRANCH);
+    if (r.status === 404) { ghSha = null; ghRemoteRows = ''; return 0; }
+    if (!r.ok) throw new Error(ghError(r.status));
+    var j = await r.json(), obj = {};
+    try { obj = JSON.parse(unb64(j.content)); } catch (e) { obj = {}; }
+    ghSha = j.sha; ghRemoteRows = rowsText(obj.decisions || []);
+    var n = merge(obj.decisions);
+    if (n) saveLocal();
+    return n;
+  }
+  async function ensureBranch() {
+    if (branchReady) return;
+    var r = await gh('/git/ref/heads/' + BRANCH);
+    if (r.status === 404) {
+      var repo = await gh(''); if (!repo.ok) throw new Error(ghError(repo.status));
+      var def = (await repo.json()).default_branch;
+      var ref = await gh('/git/ref/heads/' + def); if (!ref.ok) throw new Error(ghError(ref.status));
+      var made = await gh('/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + BRANCH, sha: (await ref.json()).object.sha } });
+      if (!made.ok && made.status !== 422) throw new Error(ghError(made.status));
+    } else if (!r.ok) throw new Error(ghError(r.status));
+    branchReady = true;
+  }
+  function putBody() {
+    var d = exportData();
+    var body = { message: '振り分け結果を更新（決定 ' + d.decided + ' / ' + d.total + '）', content: b64(exportText()), branch: BRANCH };
+    if (ghSha) body.sha = ghSha;
+    return body;
+  }
+  async function ghSync() {
+    if (!ghToken || !ghRepo()) return;
+    if (syncing) { dirty = true; return; }
+    syncing = true; dirty = false; setGhState('saving');
+    try {
+      await ensureBranch();
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var pulled = await ghPull();
+        if (pulled) { renderProgress(); if ($('detail').hidden) renderList(); }
+        if (rowsText(exportData().decisions) === ghRemoteRows) break;   // 変わっていなければ書かない
+        var r = await gh('/contents/' + FILE, { method: 'PUT', body: putBody() });
+        if (r.ok) { var j = await r.json(); ghSha = j.content.sha; ghRemoteRows = rowsText(exportData().decisions); break; }
+        if (r.status !== 409 || attempt) throw new Error(ghError(r.status));   // 409 = ほかの端末が先に書いた → 読み直してもう一度
+      }
+      setGhState('ok', hhmm());
+    } catch (e) {
+      setGhState('err', e.message || 'GitHub に保存できませんでした');
+    } finally {
+      syncing = false;
+      if (dirty) scheduleSync();
+    }
+  }
+  function scheduleSync() {
+    if (!ghToken) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(ghSync, 5000);   // 続けて決めている間はまとめて 1 回
+  }
+  // 画面を離れるとき、待っている分があればすぐ送る
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'hidden' || !ghToken || !syncTimer) return;
+    clearTimeout(syncTimer); syncTimer = null;
+    if (syncing || !branchReady) { dirty = true; return; }
+    if (rowsText(exportData().decisions) === ghRemoteRows) return;
+    try { gh('/contents/' + FILE, { method: 'PUT', body: putBody(), keepalive: true }).then(function (r) {
+      if (r.ok) return r.json().then(function (j) { ghSha = j.content.sha; setGhState('ok', hhmm()); });
+      dirty = true;
+    }, function () { dirty = true; }); } catch (e) { dirty = true; }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && ghToken && dirty) scheduleSync();
+  });
+  function ghSheet() {
+    var note = ghState.kind === 'err' ? '<p class="warn">' + esc(ghState.msg) + '</p>' : '';
+    openSheet(
+      '<h2>GitHub への自動保存</h2>' + note +
+      '<p>オンにすると、決めるたびに（数秒おきにまとめて）リポジトリの <code>' + BRANCH + '</code> ブランチの <code>' + FILE + '</code> に書き込みます。' +
+      '別の端末で開いても、GitHub にある分が読み込まれて続きから始められます。</p>' +
+      '<p>要るもの: <b>このリポジトリだけ</b>を対象にした、Contents の「Read and write」権限つきの個人用アクセストークン（fine-grained）。' +
+      'トークンは端末に保存しません。ページを開くたびに 1 回入れます（iPhone の「パスワード」に保存しておくと自動入力できます）。</p>' +
+      '<form id="ghForm" autocomplete="on">' +
+      '<label>リポジトリ（持ち主/名前）<input type="text" id="ghRepoIn" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(ghRepo()) + '" placeholder="owner/repo"></label>' +
+      '<label>アクセストークン<input type="password" id="ghTokenIn" name="password" autocomplete="current-password" value="' + esc(ghToken) + '"></label>' +
+      '<p></p><button class="item primary" type="submit">' + (ghToken ? 'この内容でつなぎ直す' : '自動保存をオンにする') + '</button>' +
+      '</form>' +
+      (ghToken ? '<button class="item" data-a="ghOff">自動保存をオフにする</button>' : '') +
+      '<button class="item" data-a="close">閉じる</button>');
+    $('ghForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var repo = $('ghRepoIn').value.trim(), token = $('ghTokenIn').value.trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
+      if (repo !== ghRepo()) { ghSha = null; ghRemoteRows = ''; branchReady = false; }
+      try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
+      ghToken = token; closeSheet();
+      ghSync().then(function () { toast(ghState.kind === 'ok' ? 'GitHub への自動保存をオンにしました' : ghState.msg); });
+    });
   }
 
   // ---------- メニュー ----------
@@ -424,15 +552,15 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   $('menuBtn').addEventListener('click', function () {
     var open = shown.filter(function (it) { return !decisionOf(it.id); }).length;
     openSheet(
-      '<h2>結果を渡す</h2><p>決めた内容はこの端末のブラウザに自動で残ります。パソコンに渡すときは、下のどれかを使います。</p>' +
+      '<h2>結果を残す</h2><p>決めた内容は、この端末のブラウザに自動で残ります。GitHub への自動保存をオンにすると、リポジトリにも書き込まれます。</p>' +
+      '<button class="item" data-a="gh">GitHub への自動保存（' + (ghToken ? 'オン' : 'オフ') + '）</button>' +
       '<button class="item" data-a="share">ファイルで書き出す（decisions.json）</button>' +
       '<button class="item" data-a="copy">結果をコピーする</button>' +
-      '<button class="item" data-a="gh">GitHub に保存する</button>' +
       '<h2>まとめて決める</h2>' +
       '<button class="item" data-a="bulk"' + (open ? '' : ' disabled') + '>表示中の未決 ' + open + ' 件を AI の案のままにする</button>' +
       '<h2>その他</h2>' +
       '<button class="item" data-a="import">書き出したファイルを読み込む</button>' +
-      '<button class="item danger" data-a="reset">この端末の記録をすべて消す</button>' +
+      '<button class="item danger" data-a="reset">この端末の記録を消す（GitHub の保存分は残る）</button>' +
       '<button class="item" data-a="close">閉じる</button>');
   });
   $('sheet').addEventListener('click', function (e) {
@@ -449,29 +577,22 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       save(); closeSheet(); renderList(); return toast(targets.length + ' 件を決定にしました');
     }
     if (a === 'reset') {
-      if (!confirm('この端末に残っている決定とメモをすべて消します。元に戻せません。よろしいですか？')) return;
-      store = {}; save(); closeSheet(); renderList(); return toast('記録を消しました');
+      if (!confirm('この端末に残っている決定とメモを消します。GitHub に保存済みの分は消えず、次に読み込んだときに戻ります。よろしいですか？')) return;
+      store = {}; saveLocal(); closeSheet(); renderList(); return toast('この端末の記録を消しました');
     }
-    if (a === 'gh') {
-      var c = ghConf();
-      return openSheet(
-        '<h2>GitHub に保存する</h2>' +
-        '<p>結果を、リポジトリの <code>decisions.json</code> に書き込みます。書き込みには、<b>このリポジトリだけ</b>の Contents に書き込める、期限の短い個人用アクセストークン（fine-grained）が要ります。トークンは端末に保存しません。ページを閉じるか読み込み直すと消えるので、そのつど入れ直します。</p>' +
-        '<label>リポジトリ（持ち主/名前）<input type="text" id="ghRepo" autocapitalize="off" autocorrect="off" value="' + esc(c.repo || guessRepo()) + '" placeholder="owner/repo"></label>' +
-        '<label>アクセストークン<input type="password" id="ghToken" autocomplete="off" value="' + esc(ghToken) + '"></label>' +
-        '<p></p><button class="item" data-a="ghGo">保存する</button>' +
-        '<button class="item" data-a="close">閉じる</button>');
-    }
-    if (a === 'ghGo') {
-      var repo = $('ghRepo').value.trim(), token = $('ghToken').value.trim();
-      if (!/^[^\/\s]+\/[^\/\s]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
-      ghToken = token;
-      try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
-      closeSheet(); return ghSave(repo, token);
+    if (a === 'gh') return ghSheet();
+    if (a === 'ghOff') {
+      clearTimeout(syncTimer); syncTimer = null; ghToken = ''; setGhState('off'); closeSheet();
+      return toast('自動保存をオフにしました');
     }
   });
 
   renderChips(); renderList();
+  setGhState('off');
+  $('ghStat').addEventListener('click', ghSheet);
+  if (ghRepo()) ghPull().then(function (n) {      // GitHub にある分を読み込む（続きから始められる）
+    if (n) { renderList(); toast('GitHub から ' + n + ' 件を読み込みました'); }
+  }, function () {});
   var hashId = decodeURIComponent(location.hash.slice(1));   // 例: index.html#RAP-AP-01 でその指摘を開く
   if (byId[hashId]) openDetail(ITEMS.map(function (it) { return it.id; }), hashId);
   if (!ITEMS.length) $('list').innerHTML = '<li class="empty">データ（data.js）を読み込めませんでした</li>';
