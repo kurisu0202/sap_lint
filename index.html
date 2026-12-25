@@ -382,12 +382,12 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   var CODE = { '止める': 'S', '知らせる': 'N', 'lint にしない': 'X' };
   // 取り込み: 同じ指摘は、時刻の新しいほうを残す。戻り値は取り込んだ件数
   // 時刻は、この画面が書く形（UTC の ISO 形式）だけを受け付ける。形が違うものは「いちばん古い」扱い、
-  // 未来の時刻は今の時刻に丸める（おかしな時刻の行が、手元の決定をずっと上書きし続けないようにする）
+  // 未来の時刻も「いちばん古い」扱い（おかしな時刻の行が、手元の決定を上書きしないようにする）
   var AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, SKEW_MS = 5 * 60 * 1000;
   function cleanAt(at) {
     if (typeof at !== 'string' || !AT_RE.test(at)) return '';
     var ms = Date.parse(at); if (isNaN(ms)) return '';
-    return ms > Date.now() + SKEW_MS ? new Date().toISOString() : at;
+    return ms > Date.now() + SKEW_MS ? '' : at;   // 未来の時刻は信用しない（いちばん古い扱い。手元の決定に勝たせない）
   }
   function merge(rows, fresh) {   // fresh: ファイルからの読み込み。行の時刻を信用せず、今の時刻で取り込む
     var n = 0;
@@ -556,19 +556,24 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       e.preventDefault();
       var repo = $('ghRepoIn').value.trim(), token = $('ghTokenIn').value.trim();
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
-      if (repo !== ghRepo()) { ghSha = null; ghRemoteRows = ''; branchReady = false; }
-      try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
-      var prevToken = ghToken; ghToken = token;
-      gh('').then(function (r) {
+      if (syncing) return toast('いま保存中です。少し待ってから、もう一度押してください');
+      clearTimeout(syncTimer); syncTimer = null;
+      var current = ghRepo();
+      // 確認が済むまで、設定（リポジトリ・トークン）は一切変えない。確認は、入力された値だけを使って行う
+      fetch(API + repo, { headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token }, cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error(ghError(r.status));
         return r.json();
       }).then(function (info) {
-        if (info.private === false && !confirm('このリポジトリは公開です。\n決定とメモは、だれでも読める状態で保存され、あとで消しても履歴に残ります。\nメモに社外に出せないこと（顧客名・人名など）を書かないでください。\n\n自動保存をオンにしますか？')) {
-          ghToken = prevToken; return toast('自動保存はオンにしていません');
+        if (info.private !== true && !confirm('このリポジトリは公開です。\n決定とメモは、だれでも読める状態で保存され、あとで消しても履歴に残ります。\nメモに社外に出せないこと（顧客名・人名など）を書かないでください。\n\n自動保存をオンにしますか？')) {
+          if (repo === current) { ghToken = ''; setGhState('off'); }   // 断ったのが今のリポジトリなら、自動保存を止める
+          return toast('自動保存はオンにしていません');
         }
-        closeSheet();
+        if (syncing) return toast('いま保存中です。少し待ってから、もう一度押してください');
+        if (repo !== current) { ghSha = null; ghRemoteRows = ''; branchReady = false; }
+        try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
+        ghToken = token; closeSheet();
         return ghSync().then(function () { toast(ghState.kind === 'ok' ? 'GitHub への自動保存をオンにしました' : ghState.msg); });
-      }).catch(function (err) { ghToken = prevToken; toast(err.message || 'GitHub につながりませんでした'); });
+      }).catch(function (err) { toast(err.message || 'GitHub につながりませんでした'); });
     });
   }
 
