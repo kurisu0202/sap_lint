@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17181a" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex,nofollow">
+<title>指摘カタログの振り分け</title>
+<style>
+:root {
+  --bg: #f6f5f2; --card: #ffffff; --ink: #1c1d1f; --sub: #6a6c70; --line: #e2e0da;
+  --stop: #b3401f; --stop-bg: #fbe9e2; --note: #8a6100; --note-bg: #fdf1cf; --skip: #55585d; --skip-bg: #e9e8e4;
+  --accent: #1f5fae; --code: #efeee9; --ok: #2c7a4b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a; --card: #222426; --ink: #ecebe7; --sub: #9c9ea3; --line: #36383b;
+    --stop: #ff9b7a; --stop-bg: #4a2418; --note: #f0c860; --note-bg: #45380f; --skip: #b9bbc0; --skip-bg: #34363a;
+    --accent: #7fb2f0; --code: #2d2f32; --ok: #6fca93;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Segoe UI", sans-serif;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+code { background: var(--code); border-radius: 4px; padding: 1px 5px; font: 0.86em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+[hidden] { display: none !important; }
+
+/* 一覧 */
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(env(safe-area-inset-top) + 10px) 14px 10px; }
+.top-row { display: flex; align-items: center; gap: 10px; }
+h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
+.icon-btn { border: 1px solid var(--line); background: var(--card); border-radius: 10px; height: 40px; min-width: 40px; padding: 0 12px; font-size: 14px; }
+.progress { margin-top: 10px; }
+.bar { height: 8px; border-radius: 4px; background: var(--skip-bg); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.bar .s { background: var(--stop); } .bar .n { background: var(--note); } .bar .x { background: var(--skip); }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--sub); margin-top: 6px; }
+.counts b { color: var(--ink); font-weight: 600; }
+.filters { display: flex; gap: 8px; overflow-x: auto; padding: 10px 14px 2px; margin: 0 -14px; scrollbar-width: none; }
+.filters::-webkit-scrollbar { display: none; }
+.chip { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 18px; height: 36px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sep { flex: none; width: 1px; background: var(--line); margin: 6px 2px; }
+.search-row { display: flex; gap: 8px; margin-top: 8px; }
+.search-row input, .search-row select { flex: 1; min-width: 0; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 0 12px; font-size: 16px; }
+.search-row select { flex: 0 0 42%; }
+
+.list { list-style: none; margin: 0; padding: 8px 14px calc(env(safe-area-inset-bottom) + 90px); }
+.row { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
+.row-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+.row-head .id { font: 12px ui-monospace, Menlo, Consolas, monospace; }
+.row-name { font-weight: 600; margin-top: 4px; line-height: 1.45; }
+.tag { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 600; line-height: 1.6; }
+.tag.S { color: var(--stop); background: var(--stop-bg); } .tag.N { color: var(--note); background: var(--note-bg); } .tag.X { color: var(--skip); background: var(--skip-bg); }
+.tag.ai { background: none; border: 1px dashed currentColor; font-weight: 500; }
+.row-head .spacer { flex: 1; }
+.empty { text-align: center; color: var(--sub); padding: 48px 20px; }
+.fab { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 14px); z-index: 6; height: 52px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 700; font-size: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.22); }
+@media (prefers-color-scheme: dark) { .fab { color: #10151c; } }
+
+/* 1 件ずつ */
+.detail { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; }
+.d-top { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; border-bottom: 1px solid var(--line); }
+.d-pos { flex: 1; text-align: center; font-size: 14px; color: var(--sub); }
+.d-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px 24px; }
+.d-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); }
+.d-meta .id { font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
+.d-name { font-size: 20px; font-weight: 700; line-height: 1.4; margin: 8px 0 14px; }
+.sec { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.sec h2 { font-size: 12px; font-weight: 600; color: var(--sub); margin: 0 0 4px; }
+.sec p { margin: 0; overflow-wrap: anywhere; }
+.sec.ai-box { border-style: dashed; }
+.memo { width: 100%; min-height: 64px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; font-size: 16px; resize: vertical; }
+.d-actions { border-top: 1px solid var(--line); background: var(--bg); padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.choice { position: relative; height: 60px; border-radius: 12px; border: 2px solid transparent; font-weight: 700; font-size: 15px; line-height: 1.25; }
+.choice.S { color: var(--stop); background: var(--stop-bg); } .choice.N { color: var(--note); background: var(--note-bg); } .choice.X { color: var(--skip); background: var(--skip-bg); }
+.choice[aria-pressed="true"] { border-color: currentColor; }
+.choice[aria-pressed="true"]::after { content: "決定"; position: absolute; top: 3px; right: 6px; font-size: 10px; font-weight: 600; }
+.choice small { display: block; font-size: 10px; font-weight: 500; }
+.sub-actions { display: flex; gap: 8px; margin-top: 8px; }
+.sub-actions button { flex: 1; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 14px; }
+.sub-actions .accept { flex: 2; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+/* メニュー */
+.sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 88vh; overflow-y: auto; background: var(--bg); border-radius: 16px 16px 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); }
+.sheet h2 { font-size: 15px; margin: 14px 0 8px; }
+.sheet p { font-size: 13px; color: var(--sub); margin: 4px 0 10px; }
+.sheet .item { display: block; width: 100%; text-align: left; height: 50px; padding: 0 14px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.sheet .item.danger { color: var(--stop); }
+.sheet label { display: block; font-size: 13px; color: var(--sub); margin-top: 8px; }
+.sheet input[type=text], .sheet input[type=password] { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 0 12px; font-size: 16px; }
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 84px); transform: translateX(-50%); z-index: 30; background: var(--ink); color: var(--bg); border-radius: 10px; padding: 10px 16px; font-size: 14px; max-width: 86vw; text-align: center; }
+
+@media (min-width: 760px) {
+  .top, .list { max-width: 760px; margin-left: auto; margin-right: auto; }
+  .list { padding-left: 0; padding-right: 0; }
+  .fab { left: 50%; right: auto; width: 360px; transform: translateX(-50%); }
+  .detail { align-items: center; }
+  .d-top, .d-body, .d-actions { width: 100%; max-width: 760px; }
+  .sheet { max-width: 560px; margin: 0 auto; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-row">
+    <h1>指摘カタログの振り分け</h1>
+    <button class="icon-btn" id="menuBtn" aria-label="メニュー">保存・その他</button>
+  </div>
+  <div class="progress">
+    <div class="bar" id="bar"></div>
+    <div class="counts" id="counts"></div>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div class="search-row">
+    <input id="q" type="search" placeholder="ID・名称・内容でさがす" autocomplete="off">
+    <select id="cat" aria-label="カタログ"></select>
+  </div>
+</header>
+
+<ul class="list" id="list"></ul>
+<button class="fab" id="startBtn">未決を 1 件ずつ決める</button>
+
+<section class="detail" id="detail" hidden>
+  <div class="d-top">
+    <button class="icon-btn" id="dBack">一覧へ</button>
+    <div class="d-pos" id="dPos"></div>
+    <button class="icon-btn" id="dPrev" aria-label="前へ">前</button>
+    <button class="icon-btn" id="dNext" aria-label="次へ">次</button>
+  </div>
+  <div class="d-body" id="dBody"></div>
+  <div class="d-actions">
+    <div class="choices" id="choices"></div>
+    <div class="sub-actions">
+      <button class="accept" id="dAccept">AI の案のまま</button>
+      <button id="dClear">未決に戻す</button>
+    </div>
+  </div>
+</section>
+
+<div class="sheet-bg" id="sheetBg" hidden>
+  <div class="sheet" id="sheet"></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="file" accept="application/json,.json" hidden>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  'use strict';
+  var ITEMS = window.CATALOG || [];
+  var LABEL = { S: '止める', N: '知らせる', X: 'lint にしない' };
+  var KEY = 'lint-triage-v1', GH_KEY = 'lint-triage-gh';
+  var byId = {};
+  ITEMS.forEach(function (it) { byId[it.id] = it; });
+
+  // ---------- 記録（この端末のブラウザに自動で残る） ----------
+  var store = {};
+  try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { store = {}; }
+  ITEMS.forEach(function (it) {            // Excel の J 列に記入済みの決定を初期値にする
+    if (it.pre && !store[it.id]) store[it.id] = { d: it.pre, m: it.preMemo || '' };
+  });
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('この端末に保存できませんでした'); } }
+  function decisionOf(id) { return (store[id] && store[id].d) || ''; }
+  function memoOf(id) { return (store[id] && store[id].m) || ''; }
+  function setDecision(id, d) {
+    var cur = store[id] || {};
+    if (!d && !cur.m) delete store[id]; else store[id] = { d: d, m: cur.m || '', t: new Date().toISOString() };
+    save();
+  }
+  function setMemo(id, m) {
+    var cur = store[id] || {};
+    if (!m && !cur.d) delete store[id]; else store[id] = { d: cur.d || '', m: m, t: new Date().toISOString() };
+    save();
+  }
+
+  // ---------- 表示の部品 ----------
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function rich(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
+  var toastTimer;
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  // ---------- 絞り込み ----------
+  var f = { state: 'open', ai: '', target: '', cat: '', q: '' };
+  var CHIPS = [
+    ['state', 'open', '未決'], ['state', 'done', '決定済み'], ['state', '', 'すべて'], null,
+    ['ai', 'S', '案: 止める'], ['ai', 'N', '案: 知らせる'], ['ai', 'X', '案: lint にしない'], null,
+    ['target', 'P', '本番コード'], ['target', 'T', 'テストコード']
+  ];
+  function renderChips() {
+    $('filters').innerHTML = CHIPS.map(function (c) {
+      if (!c) return '<span class="sep"></span>';
+      return '<button class="chip" data-k="' + c[0] + '" data-v="' + c[1] + '" aria-pressed="' + (f[c[0]] === c[1]) + '">' + c[2] + '</button>';
+    }).join('');
+  }
+  $('filters').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    var k = b.dataset.k, v = b.dataset.v;
+    f[k] = (k !== 'state' && f[k] === v) ? '' : v;   // 状態は必ず 1 つ。ほかはもう一度押すと外れる
+    renderChips(); renderList();
+  });
+  function visible() {
+    var q = f.q.trim().toLowerCase();
+    return ITEMS.filter(function (it) {
+      var d = decisionOf(it.id);
+      if (f.state === 'open' && d) return false;
+      if (f.state === 'done' && !d) return false;
+      if (f.ai && it.ai !== f.ai) return false;
+      if (f.target && it.target !== f.target) return false;
+      if (f.cat && it.cat !== f.cat) return false;
+      if (q && (it.id + ' ' + it.name + ' ' + it.body).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+  }
+
+  // ---------- 一覧 ----------
+  function renderProgress() {
+    var c = { S: 0, N: 0, X: 0 }, n = ITEMS.length;
+    ITEMS.forEach(function (it) { var d = decisionOf(it.id); if (d) c[d]++; });
+    var done = c.S + c.N + c.X;
+    $('bar').innerHTML = ['S', 'N', 'X'].map(function (k) { return '<i class="' + k.toLowerCase() + '" style="width:' + (c[k] / n * 100) + '%"></i>'; }).join('');
+    $('counts').innerHTML = '<span>決定 <b>' + done + '</b> / ' + n + '</span><span>止める <b>' + c.S + '</b></span><span>知らせる <b>' + c.N + '</b></span><span>lint にしない <b>' + c.X + '</b></span>';
+  }
+  var shown = [];
+  function renderList() {
+    shown = visible();
+    renderProgress();
+    var open = shown.filter(function (it) { return !decisionOf(it.id); }).length;
+    $('startBtn').textContent = open ? '表示中の未決 ' + open + ' 件を 1 件ずつ決める' : (shown.length ? '表示中の ' + shown.length + ' 件を見直す' : '該当なし');
+    $('startBtn').disabled = !shown.length;
+    if (!shown.length) { $('list').innerHTML = '<li class="empty">条件に合う指摘がありません</li>'; return; }
+    $('list').innerHTML = shown.map(function (it) {
+      var d = decisionOf(it.id);
+      return '<li><button class="row" data-id="' + it.id + '"><div class="row-head"><span class="id">' + it.id + '</span><span>' +
+        (it.target === 'T' ? 'テスト' : '本番') + '</span><span class="spacer"></span>' +
+        (d ? '<span class="tag ' + d + '">' + LABEL[d] + '</span>' : '<span class="tag ai ' + it.ai + '">案: ' + LABEL[it.ai] + '</span>') +
+        '</div><div class="row-name">' + rich(it.name) + '</div></button></li>';
+    }).join('');
+  }
+  $('list').addEventListener('click', function (e) {
+    var r = e.target.closest('.row'); if (!r) return;
+    openDetail(shown.map(function (it) { return it.id; }), r.dataset.id);
+  });
+  $('startBtn').addEventListener('click', function () {
+    var ids = shown.map(function (it) { return it.id; });
+    var first = ids.filter(function (id) { return !decisionOf(id); })[0] || ids[0];
+    openDetail(ids, first);
+  });
+  $('q').addEventListener('input', function () { f.q = this.value; renderList(); });
+  $('cat').addEventListener('change', function () { f.cat = this.value; renderList(); });
+  (function () {
+    var cats = [];
+    ITEMS.forEach(function (it) { if (cats.indexOf(it.cat) < 0) cats.push(it.cat); });
+    $('cat').innerHTML = '<option value="">全カタログ</option>' + cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
+  })();
+
+  // ---------- 1 件ずつ ----------
+  var order = [], pos = 0;
+  function openDetail(ids, id) {
+    order = ids; pos = Math.max(0, ids.indexOf(id));
+    $('detail').hidden = false; document.body.style.overflow = 'hidden';
+    renderDetail();
+  }
+  function closeDetail() { $('detail').hidden = true; document.body.style.overflow = ''; renderList(); }
+  function renderDetail() {
+    var it = byId[order[pos]], d = decisionOf(it.id);
+    $('dPos').textContent = (pos + 1) + ' / ' + order.length;
+    $('dPrev').disabled = pos === 0; $('dNext').disabled = pos === order.length - 1;
+    $('dBody').innerHTML =
+      '<div class="d-meta"><span class="id">' + it.id + '</span><span>' + esc(it.cat) + '</span><span>' + (it.target === 'T' ? 'テストコード向け' : '本番コード向け') + '</span></div>' +
+      '<div class="d-name">' + rich(it.name) + '</div>' +
+      '<div class="sec"><h2>内容</h2><p>' + rich(it.body) + '</p></div>' +
+      '<div class="sec"><h2>なぜ悪いか</h2><p>' + rich(it.why) + '</p></div>' +
+      '<div class="sec"><h2>検出手段（カタログの記載）</h2><p>' + rich(it.det) + '</p></div>' +
+      '<div class="sec ai-box"><h2>AI の案</h2><p><span class="tag ' + it.ai + '">' + LABEL[it.ai] + '</span>　' + rich(it.reason) + '</p></div>' +
+      '<textarea class="memo" id="memo" placeholder="メモ（任意）">' + esc(memoOf(it.id)) + '</textarea>';
+    $('dBody').scrollTop = 0;
+    $('choices').innerHTML = ['S', 'N', 'X'].map(function (k) {
+      return '<button class="choice ' + k + '" data-d="' + k + '" aria-pressed="' + (d === k) + '">' + LABEL[k] + (it.ai === k ? '<small>AI の案</small>' : '') + '</button>';
+    }).join('');
+    $('dClear').disabled = !d;
+    $('memo').addEventListener('change', function () { setMemo(it.id, this.value.trim()); });
+  }
+  function decide(d) {
+    var id = order[pos];
+    var m = $('memo'); if (m) setMemo(id, m.value.trim());
+    setDecision(id, d);
+    if (d && pos < order.length - 1) { pos++; renderDetail(); }
+    else { renderDetail(); if (d) toast('最後の 1 件を決めました'); }
+    renderProgress();
+  }
+  $('choices').addEventListener('click', function (e) { var b = e.target.closest('.choice'); if (b) decide(b.dataset.d); });
+  $('dAccept').addEventListener('click', function () { decide(byId[order[pos]].ai); });
+  $('dClear').addEventListener('click', function () { decide(''); });
+  $('dBack').addEventListener('click', closeDetail);
+  $('dPrev').addEventListener('click', function () { if (pos > 0) { pos--; renderDetail(); } });
+  $('dNext').addEventListener('click', function () { if (pos < order.length - 1) { pos++; renderDetail(); } });
+
+  // ---------- 書き出し・読み込み ----------
+  function exportData() {
+    return {
+      version: 1, exported_at: new Date().toISOString(), total: ITEMS.length,
+      decided: ITEMS.filter(function (it) { return decisionOf(it.id); }).length,
+      decisions: ITEMS.map(function (it) {
+        var d = decisionOf(it.id);
+        return { id: it.id, name: it.name, ai: LABEL[it.ai], decision: d ? LABEL[d] : '', memo: memoOf(it.id) };
+      })
+    };
+  }
+  function exportText() { return JSON.stringify(exportData(), null, 1); }
+  function shareFile() {
+    var text = exportText(), name = 'decisions.json';
+    var file; try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: '指摘カタログの振り分け結果' }).catch(function () {});
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('decisions.json を保存しました');
+  }
+  function copyText() {
+    var text = exportText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('結果をコピーしました'); }, function () { toast('コピーできませんでした'); });
+    } else { toast('この端末ではコピーできません。ファイルで書き出してください'); }
+  }
+  var CODE = { '止める': 'S', '知らせる': 'N', 'lint にしない': 'X' };
+  function importData(obj) {
+    var n = 0;
+    (obj.decisions || []).forEach(function (r) {
+      if (!byId[r.id]) return;
+      var d = CODE[r.decision] || '';
+      if (!d && !r.memo) return;
+      store[r.id] = { d: d, m: r.memo || '', t: new Date().toISOString() }; n++;
+    });
+    save(); renderList();
+    toast(n + ' 件を読み込みました');
+  }
+  $('file').addEventListener('change', function () {
+    var file = this.files[0]; if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () { try { importData(JSON.parse(rd.result)); } catch (e) { toast('読み込めないファイルです'); } };
+    rd.readAsText(file); this.value = '';
+  });
+
+  // ---------- GitHub に保存（任意） ----------
+  function ghConf() { try { return JSON.parse(localStorage.getItem(GH_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function guessRepo() {
+    var m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
+    return m && seg ? m[1] + '/' + seg : '';
+  }
+  function b64(text) {
+    var bytes = new TextEncoder().encode(text), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function ghSave(repo, token) {
+    var url = 'https://api.github.com/repos/' + repo + '/contents/decisions.json';
+    var head = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' };
+    toast('GitHub に保存しています…');
+    return fetch(url, { headers: head, cache: 'no-store' }).then(function (r) {
+      if (r.status === 200) return r.json().then(function (j) { return j.sha; });
+      if (r.status === 404) return null;
+      throw new Error('読み取りに失敗（' + r.status + '）');
+    }).then(function (sha) {
+      var body = { message: '振り分け結果を更新（決定 ' + exportData().decided + ' / ' + ITEMS.length + '）', content: b64(exportText()) };
+      if (sha) body.sha = sha;
+      return fetch(url, { method: 'PUT', headers: head, body: JSON.stringify(body) });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('書き込みに失敗（' + r.status + '）');
+      toast('GitHub に保存しました（decisions.json）');
+    }).catch(function (e) { toast(e.message || 'GitHub に保存できませんでした'); });
+  }
+
+  // ---------- メニュー ----------
+  function openSheet(html) { $('sheet').innerHTML = html; $('sheetBg').hidden = false; }
+  function closeSheet() { $('sheetBg').hidden = true; }
+  $('sheetBg').addEventListener('click', function (e) { if (e.target === this) closeSheet(); });
+  $('menuBtn').addEventListener('click', function () {
+    var open = shown.filter(function (it) { return !decisionOf(it.id); }).length;
+    openSheet(
+      '<h2>結果を渡す</h2><p>決めた内容はこの端末のブラウザに自動で残ります。パソコンに渡すときは、下のどれかを使います。</p>' +
+      '<button class="item" data-a="share">ファイルで書き出す（decisions.json）</button>' +
+      '<button class="item" data-a="copy">結果をコピーする</button>' +
+      '<button class="item" data-a="gh">GitHub に保存する</button>' +
+      '<h2>まとめて決める</h2>' +
+      '<button class="item" data-a="bulk"' + (open ? '' : ' disabled') + '>表示中の未決 ' + open + ' 件を AI の案のままにする</button>' +
+      '<h2>その他</h2>' +
+      '<button class="item" data-a="import">書き出したファイルを読み込む</button>' +
+      '<button class="item danger" data-a="reset">この端末の記録をすべて消す</button>' +
+      '<button class="item" data-a="close">閉じる</button>');
+  });
+  $('sheet').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var a = b.dataset.a;
+    if (a === 'close') return closeSheet();
+    if (a === 'share') { closeSheet(); return shareFile(); }
+    if (a === 'copy') { closeSheet(); return copyText(); }
+    if (a === 'import') { closeSheet(); return $('file').click(); }
+    if (a === 'bulk') {
+      var targets = shown.filter(function (it) { return !decisionOf(it.id); });
+      if (!confirm('表示中の未決 ' + targets.length + ' 件を、AI の案のままで決定にします。よろしいですか？')) return;
+      targets.forEach(function (it) { store[it.id] = { d: it.ai, m: memoOf(it.id), t: new Date().toISOString() }; });
+      save(); closeSheet(); renderList(); return toast(targets.length + ' 件を決定にしました');
+    }
+    if (a === 'reset') {
+      if (!confirm('この端末に残っている決定とメモをすべて消します。元に戻せません。よろしいですか？')) return;
+      store = {}; save(); closeSheet(); renderList(); return toast('記録を消しました');
+    }
+    if (a === 'gh') {
+      var c = ghConf();
+      return openSheet(
+        '<h2>GitHub に保存する</h2>' +
+        '<p>結果を、リポジトリの <code>decisions.json</code> に書き込みます。書き込みには、そのリポジトリの Contents に書き込める個人用アクセストークン（fine-grained）が要ります。トークンはこの端末のブラウザにだけ残ります。</p>' +
+        '<label>リポジトリ（持ち主/名前）<input type="text" id="ghRepo" autocapitalize="off" autocorrect="off" value="' + esc(c.repo || guessRepo()) + '" placeholder="owner/repo"></label>' +
+        '<label>アクセストークン<input type="password" id="ghToken" autocomplete="off" value="' + esc(c.token || '') + '"></label>' +
+        '<p></p><button class="item" data-a="ghGo">保存する</button>' +
+        '<button class="item danger" data-a="ghForget">この端末からトークンを消す</button>' +
+        '<button class="item" data-a="close">閉じる</button>');
+    }
+    if (a === 'ghForget') { localStorage.removeItem(GH_KEY); closeSheet(); return toast('トークンを消しました'); }
+    if (a === 'ghGo') {
+      var repo = $('ghRepo').value.trim(), token = $('ghToken').value.trim();
+      if (!/^[^\/\s]+\/[^\/\s]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
+      localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo, token: token }));
+      closeSheet(); return ghSave(repo, token);
+    }
+  });
+
+  renderChips(); renderList();
+  var hashId = decodeURIComponent(location.hash.slice(1));   // 例: index.html#RAP-AP-01 でその指摘を開く
+  if (byId[hashId]) openDetail(ITEMS.map(function (it) { return it.id; }), hashId);
+  if (!ITEMS.length) $('list').innerHTML = '<li class="empty">データ（data.js）を読み込めませんでした</li>';
+})();
+</script>
+</body>
+</html>
