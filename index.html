@@ -57,6 +57,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 .row-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
 .row-head .id { font: 12px ui-monospace, Menlo, Consolas, monospace; }
 .row-name { font-weight: 600; margin-top: 4px; line-height: 1.45; }
+.row-plain { font-size: 13px; color: var(--sub); line-height: 1.5; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tag { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 600; line-height: 1.6; }
 .tag.S { color: var(--stop); background: var(--stop-bg); } .tag.N { color: var(--note); background: var(--note-bg); } .tag.X { color: var(--skip); background: var(--skip-bg); }
 .tag.ai { background: none; border: 1px dashed currentColor; font-weight: 500; }
@@ -77,6 +78,12 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 .sec h2 { font-size: 12px; font-weight: 600; color: var(--sub); margin: 0 0 4px; }
 .sec p { margin: 0; overflow-wrap: anywhere; }
 .sec.ai-box { border-style: dashed; }
+.sec.lead p { font-size: 17px; line-height: 1.65; }
+.grp { font-size: 13px; font-weight: 700; color: var(--sub); margin: 22px 2px 8px; }
+.gloss { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; }
+.gloss dt { font-weight: 600; font-size: 14px; margin-top: 10px; }
+.gloss dd { margin: 2px 0 10px; font-size: 14px; color: var(--sub); line-height: 1.6; }
+.fine { font-size: 12px; color: var(--sub); margin: 6px 2px 14px; }
 .memo { width: 100%; min-height: 64px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; font-size: 16px; resize: vertical; }
 .d-actions { border-top: 1px solid var(--line); background: var(--bg); padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); }
 .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -155,12 +162,14 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
 <input type="file" id="file" accept="application/json,.json" hidden>
 
 <script src="data.js"></script>
+<script src="glossary.js"></script>
 <script>
 (function () {
   'use strict';
   var ITEMS = window.CATALOG || [];
   var LABEL = { S: '止める', N: '知らせる', X: 'lint にしない' };
   var KEY = 'lint-triage-v1', GH_KEY = 'lint-triage-gh';
+  var GLOSS = (window.GLOSSARY || []).map(function (g) { return { t: g.t, d: g.d, rx: new RegExp(g.re, 'i') }; });
   var byId = {};
   ITEMS.forEach(function (it) { byId[it.id] = it; });
 
@@ -222,7 +231,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       if (f.ai && it.ai !== f.ai) return false;
       if (f.target && it.target !== f.target) return false;
       if (f.cat && it.cat !== f.cat) return false;
-      if (q && (it.id + ' ' + it.name + ' ' + it.body).toLowerCase().indexOf(q) < 0) return false;
+      if (q && (it.id + ' ' + it.name + ' ' + it.plain + ' ' + it.body).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
   }
@@ -248,7 +257,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       return '<li><button class="row" data-id="' + esc(it.id) + '"><div class="row-head"><span class="id">' + esc(it.id) + '</span><span>' +
         (it.target === 'T' ? 'テスト' : '本番') + '</span><span class="spacer"></span>' +
         (d ? '<span class="tag ' + d + '">' + LABEL[d] + '</span>' : '<span class="tag ai ' + it.ai + '">案: ' + LABEL[it.ai] + '</span>') +
-        '</div><div class="row-name">' + rich(it.name) + '</div></button></li>';
+        '</div><div class="row-name">' + rich(it.name) + '</div>' + (it.plain ? '<div class="row-plain">' + rich(it.plain) + '</div>' : '') + '</button></li>';
     }).join('');
   }
   $('list').addEventListener('click', function (e) {
@@ -283,10 +292,16 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     $('dBody').innerHTML =
       '<div class="d-meta"><span class="id">' + esc(it.id) + '</span><span>' + esc(it.cat) + '</span><span>' + (it.target === 'T' ? 'テストコード向け' : '本番コード向け') + '</span></div>' +
       '<div class="d-name">' + rich(it.name) + '</div>' +
-      '<div class="sec"><h2>内容</h2><p>' + rich(it.body) + '</p></div>' +
-      '<div class="sec"><h2>なぜ悪いか</h2><p>' + rich(it.why) + '</p></div>' +
-      '<div class="sec"><h2>検出手段（カタログの記載）</h2><p>' + rich(it.det) + '</p></div>' +
+      (it.plain ? '<div class="sec lead"><h2>ひとことで言うと</h2><p>' + rich(it.plain) + '</p></div>' : '') +
+      '<div class="sec"><h2>' + (it.impact ? '放っておくとどうなるか' : 'なぜ悪いか') + '</h2><p>' + rich(it.impact || it.why) + '</p></div>' +
+      (it.fix ? '<div class="sec"><h2>どう直すか</h2><p>' + rich(it.fix) + '</p></div>' : '') +
       '<div class="sec ai-box"><h2>AI の案</h2><p><span class="tag ' + it.ai + '">' + LABEL[it.ai] + '</span>　' + rich(it.reason) + '</p></div>' +
+      '<h3 class="grp">くわしく（開発者向け）</h3>' +
+      '<div class="sec"><h2>プログラムのどんな書き方か</h2><p>' + rich(it.body) + '</p></div>' +
+      (it.impact && it.why && it.why !== it.impact ? '<div class="sec"><h2>なぜ悪いか（症状）</h2><p>' + rich(it.why) + '</p></div>' : '') +
+      '<div class="sec"><h2>機械での見つけ方（カタログの記載）</h2><p>' + rich(it.det) + '</p></div>' +
+      (it.design ? '<div class="sec"><h2>設計の段階で防げるか・設計書で決めること</h2><p>' + rich(it.design) + '</p></div>' : '') +
+      glossaryHtml(it) +
       '<textarea class="memo" id="memo" placeholder="メモ（任意）">' + esc(memoOf(it.id)) + '</textarea>';
     $('dBody').scrollTop = 0;
     $('choices').innerHTML = ['S', 'N', 'X'].map(function (k) {
@@ -294,6 +309,14 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     }).join('');
     $('dClear').disabled = !d;
     $('memo').addEventListener('change', function () { setMemo(it.id, this.value.trim()); });
+  }
+  function glossaryHtml(it) {
+    var text = [it.name, it.plain, it.impact, it.why, it.fix, it.body, it.det, it.design].join(' ');
+    var hit = GLOSS.filter(function (g) { return g.rx.test(text); });
+    if (!hit.length) return '';
+    return '<h3 class="grp">出てくる用語（' + hit.length + '）</h3><dl class="gloss">' +
+      hit.map(function (g) { return '<dt>' + esc(g.t) + '</dt><dd>' + esc(g.d) + '</dd>'; }).join('') +
+      '</dl><p class="fine">用語の説明は AI が一般的な説明として書いたものです。</p>';
   }
   function decide(d) {
     var id = order[pos];
