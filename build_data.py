@@ -3,10 +3,12 @@
 使い方:  python build_data.py <振り分け案.xlsx> <出力先 data.js>
 """
 import json
+import re
 import sys
 
 from openpyxl import load_workbook
 
+ID_PATTERN = re.compile(r"[A-Z0-9]+(-[A-Z0-9]+)*")
 CODE = {"止める": "S", "知らせる": "N", "lint にしない": "X"}
 
 
@@ -17,6 +19,8 @@ def main(src, out):
         cat, id_, name, body, why, det, target, ai, reason, decided, memo = (list(row) + [None] * 11)[:11]
         if not id_:
             continue
+        if not ID_PATTERN.fullmatch(str(id_)):
+            raise SystemExit("ID の形が想定と違います（英大文字・数字・ハイフンだけ）: %r" % (id_,))
         items.append({
             "id": id_, "cat": cat, "name": name or "", "body": body or "", "why": why or "",
             "det": det or "", "target": "T" if target == "テストコード" else "P",

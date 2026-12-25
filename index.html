@@ -245,7 +245,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     if (!shown.length) { $('list').innerHTML = '<li class="empty">条件に合う指摘がありません</li>'; return; }
     $('list').innerHTML = shown.map(function (it) {
       var d = decisionOf(it.id);
-      return '<li><button class="row" data-id="' + it.id + '"><div class="row-head"><span class="id">' + it.id + '</span><span>' +
+      return '<li><button class="row" data-id="' + esc(it.id) + '"><div class="row-head"><span class="id">' + esc(it.id) + '</span><span>' +
         (it.target === 'T' ? 'テスト' : '本番') + '</span><span class="spacer"></span>' +
         (d ? '<span class="tag ' + d + '">' + LABEL[d] + '</span>' : '<span class="tag ai ' + it.ai + '">案: ' + LABEL[it.ai] + '</span>') +
         '</div><div class="row-name">' + rich(it.name) + '</div></button></li>';
@@ -281,7 +281,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     $('dPos').textContent = (pos + 1) + ' / ' + order.length;
     $('dPrev').disabled = pos === 0; $('dNext').disabled = pos === order.length - 1;
     $('dBody').innerHTML =
-      '<div class="d-meta"><span class="id">' + it.id + '</span><span>' + esc(it.cat) + '</span><span>' + (it.target === 'T' ? 'テストコード向け' : '本番コード向け') + '</span></div>' +
+      '<div class="d-meta"><span class="id">' + esc(it.id) + '</span><span>' + esc(it.cat) + '</span><span>' + (it.target === 'T' ? 'テストコード向け' : '本番コード向け') + '</span></div>' +
       '<div class="d-name">' + rich(it.name) + '</div>' +
       '<div class="sec"><h2>内容</h2><p>' + rich(it.body) + '</p></div>' +
       '<div class="sec"><h2>なぜ悪いか</h2><p>' + rich(it.why) + '</p></div>' +
@@ -360,7 +360,13 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   });
 
   // ---------- GitHub に保存（任意） ----------
+  // トークンは端末に残さない（このページを開いている間だけ覚える）。残すのはリポジトリ名だけ
+  var ghToken = '';
   function ghConf() { try { return JSON.parse(localStorage.getItem(GH_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  (function () {   // 以前の版が残したトークンがあれば消す
+    var c = ghConf();
+    if (c.token) { try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: c.repo || '' })); } catch (e) {} }
+  })();
   function guessRepo() {
     var m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
     return m && seg ? m[1] + '/' + seg : '';
@@ -427,18 +433,17 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       var c = ghConf();
       return openSheet(
         '<h2>GitHub に保存する</h2>' +
-        '<p>結果を、リポジトリの <code>decisions.json</code> に書き込みます。書き込みには、そのリポジトリの Contents に書き込める個人用アクセストークン（fine-grained）が要ります。トークンはこの端末のブラウザにだけ残ります。</p>' +
+        '<p>結果を、リポジトリの <code>decisions.json</code> に書き込みます。書き込みには、<b>このリポジトリだけ</b>の Contents に書き込める、期限の短い個人用アクセストークン（fine-grained）が要ります。トークンは端末に保存しません。ページを閉じるか読み込み直すと消えるので、そのつど入れ直します。</p>' +
         '<label>リポジトリ（持ち主/名前）<input type="text" id="ghRepo" autocapitalize="off" autocorrect="off" value="' + esc(c.repo || guessRepo()) + '" placeholder="owner/repo"></label>' +
-        '<label>アクセストークン<input type="password" id="ghToken" autocomplete="off" value="' + esc(c.token || '') + '"></label>' +
+        '<label>アクセストークン<input type="password" id="ghToken" autocomplete="off" value="' + esc(ghToken) + '"></label>' +
         '<p></p><button class="item" data-a="ghGo">保存する</button>' +
-        '<button class="item danger" data-a="ghForget">この端末からトークンを消す</button>' +
         '<button class="item" data-a="close">閉じる</button>');
     }
-    if (a === 'ghForget') { localStorage.removeItem(GH_KEY); closeSheet(); return toast('トークンを消しました'); }
     if (a === 'ghGo') {
       var repo = $('ghRepo').value.trim(), token = $('ghToken').value.trim();
       if (!/^[^\/\s]+\/[^\/\s]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
-      localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo, token: token }));
+      ghToken = token;
+      try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
       closeSheet(); return ghSave(repo, token);
     }
   });
