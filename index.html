@@ -186,17 +186,22 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   });
   function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('この端末に保存できませんでした'); } }
   function save() { saveLocal(); scheduleSync(); }
+  // 決めた時刻。必ず、その指摘の前の時刻より後になるようにする（端末の時計がずれていても順番が崩れない）
+  function stamp(prev) {
+    var now = Date.now(), p = prev ? Date.parse(prev) : NaN;
+    return new Date(isNaN(p) || p < now ? now : p + 1).toISOString();
+  }
   function decisionOf(id) { return (store[id] && store[id].d) || ''; }
   function memoOf(id) { return (store[id] && store[id].m) || ''; }
   function setDecision(id, d) {
     var cur = store[id] || {};
-    store[id] = { d: d, m: cur.m || '', t: new Date().toISOString() };
+    store[id] = { d: d, m: cur.m || '', t: stamp(cur.t) };
     save();
   }
   function setMemo(id, m) {
     var cur = store[id] || {};
     if ((cur.m || '') === m) return;
-    store[id] = { d: cur.d || '', m: m, t: new Date().toISOString() };
+    store[id] = { d: cur.d || '', m: m, t: stamp(cur.t) };
     save();
   }
 
@@ -376,20 +381,32 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
   }
   var CODE = { '止める': 'S', '知らせる': 'N', 'lint にしない': 'X' };
   // 取り込み: 同じ指摘は、時刻の新しいほうを残す。戻り値は取り込んだ件数
-  function merge(rows) {
-    var n = 0, now = new Date().toISOString();
-    (rows || []).forEach(function (r) {
-      if (!r || !byId[r.id]) return;
-      var d = CODE[r.decision] || '', loc = store[r.id];
-      var rt = typeof r.at === 'string' ? r.at : now;   // 古い形式のファイルには時刻が無い
-      if (r.at === undefined && !d && !r.memo) return;
+  // 時刻は、この画面が書く形（UTC の ISO 形式）だけを受け付ける。形が違うものは「いちばん古い」扱い、
+  // 未来の時刻は今の時刻に丸める（おかしな時刻の行が、手元の決定をずっと上書きし続けないようにする）
+  var AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, SKEW_MS = 5 * 60 * 1000;
+  function cleanAt(at) {
+    if (typeof at !== 'string' || !AT_RE.test(at)) return '';
+    var ms = Date.parse(at); if (isNaN(ms)) return '';
+    return ms > Date.now() + SKEW_MS ? new Date().toISOString() : at;
+  }
+  function merge(rows, fresh) {   // fresh: ファイルからの読み込み。行の時刻を信用せず、今の時刻で取り込む
+    var n = 0;
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || typeof r.id !== 'string' || !byId[r.id]) return;
+      var d = CODE[r.decision] || '', memo = typeof r.memo === 'string' ? r.memo : '', loc = store[r.id];
+      if (fresh) {
+        if (!d && !memo) return;
+        if (loc && (loc.d || '') === d && (loc.m || '') === memo) return;
+        store[r.id] = { d: d, m: memo, t: stamp(loc && loc.t) }; n++; return;
+      }
+      var rt = cleanAt(r.at);
       if (loc && (loc.t || '') >= rt) return;
-      store[r.id] = { d: d, m: String(r.memo || ''), t: rt }; n++;
+      store[r.id] = { d: d, m: memo, t: rt }; n++;
     });
     return n;
   }
   function importData(obj) {
-    var n = merge(obj.decisions);
+    var n = merge(obj && obj.decisions, true);
     save(); renderList();
     toast(n + ' 件を読み込みました');
   }
@@ -525,6 +542,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       '<h2>GitHub への自動保存</h2>' + note +
       '<p>オンにすると、決めるたびに（数秒おきにまとめて）リポジトリの <code>' + BRANCH + '</code> ブランチの <code>' + FILE + '</code> に書き込みます。' +
       '別の端末で開いても、GitHub にある分が読み込まれて続きから始められます。</p>' +
+      '<p class="warn">リポジトリが公開の場合、決定とメモはだれでも読めます（履歴にも残ります）。メモに社外に出せないことを書かないでください。</p>' +
       '<p>要るもの: <b>このリポジトリだけ</b>を対象にした、Contents の「Read and write」権限つきの個人用アクセストークン（fine-grained）。' +
       'トークンは端末に保存しません。ページを開くたびに 1 回入れます（iPhone の「パスワード」に保存しておくと自動入力できます）。</p>' +
       '<form id="ghForm" autocomplete="on">' +
@@ -540,8 +558,17 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !token) return toast('リポジトリとトークンを入れてください');
       if (repo !== ghRepo()) { ghSha = null; ghRemoteRows = ''; branchReady = false; }
       try { localStorage.setItem(GH_KEY, JSON.stringify({ repo: repo })); } catch (e2) {}
-      ghToken = token; closeSheet();
-      ghSync().then(function () { toast(ghState.kind === 'ok' ? 'GitHub への自動保存をオンにしました' : ghState.msg); });
+      var prevToken = ghToken; ghToken = token;
+      gh('').then(function (r) {
+        if (!r.ok) throw new Error(ghError(r.status));
+        return r.json();
+      }).then(function (info) {
+        if (info.private === false && !confirm('このリポジトリは公開です。\n決定とメモは、だれでも読める状態で保存され、あとで消しても履歴に残ります。\nメモに社外に出せないこと（顧客名・人名など）を書かないでください。\n\n自動保存をオンにしますか？')) {
+          ghToken = prevToken; return toast('自動保存はオンにしていません');
+        }
+        closeSheet();
+        return ghSync().then(function () { toast(ghState.kind === 'ok' ? 'GitHub への自動保存をオンにしました' : ghState.msg); });
+      }).catch(function (err) { ghToken = prevToken; toast(err.message || 'GitHub につながりませんでした'); });
     });
   }
 
@@ -573,7 +600,7 @@ h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
     if (a === 'bulk') {
       var targets = shown.filter(function (it) { return !decisionOf(it.id); });
       if (!confirm('表示中の未決 ' + targets.length + ' 件を、AI の案のままで決定にします。よろしいですか？')) return;
-      targets.forEach(function (it) { store[it.id] = { d: it.ai, m: memoOf(it.id), t: new Date().toISOString() }; });
+      targets.forEach(function (it) { store[it.id] = { d: it.ai, m: memoOf(it.id), t: stamp(store[it.id] && store[it.id].t) }; });
       save(); closeSheet(); renderList(); return toast(targets.length + ' 件を決定にしました');
     }
     if (a === 'reset') {
